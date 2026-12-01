@@ -25,6 +25,12 @@ docker compose --env-file /dev/null exec -T mongo \
   mongosh --quiet --norc return --eval 'db.returns.countDocuments({})'
 ```
 
+## Deployment
+
+On a server with Docker Compose and OpenSSL, put the private archive at `backups/return.archive.gz` and run `bash deploy.sh` from the checkout. The script generates private MongoDB credentials on first run, imports the archive only if the tracker collection is empty, and starts the app with a read-only database account. Keep `deploy-secrets/` with the server's database volume; it is not tracked by Git.
+
+Point a TLS reverse proxy at `127.0.0.1:2224`. The web app still publishes only on loopback; MongoDB is not exposed.
+
 ## Tracker collection
 
 Compose does not poll trackers or start Telegram. To run the collector explicitly, use `ENABLE_TRACKER_COLLECTION=1 npm run collect` with `MONGODB_URI`, `BOT_TOKEN`, and `CHAT_ID` set in the environment or in a private `.env` file. Live trackers also require `PAJ_TOKEN`. The `/locations` command works only in the configured chat.

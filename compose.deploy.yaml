@@ -2,6 +2,7 @@ name: return
 services:
   web:
     restart: unless-stopped
+    read_only: true
     environment:
       MONGODB_URI_FILE: /run/secrets/mongo_web_uri
     secrets:
