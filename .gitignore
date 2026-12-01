@@ -1,5 +1,6 @@
 dump.json
 clusters.json
+/backups/
 
 .DS_Store
 node_modules

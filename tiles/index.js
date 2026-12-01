@@ -1,7 +1,8 @@
 const path = require('path')
 const fs = require('fs')
 const { spawn } = require('child_process')
-const fetch = require('node-fetch')
+const { pipeline } = require('node:stream/promises')
+const { setTimeout: delay } = require('node:timers/promises')
 const quadkey = require('quadkey')
 
 const locations = [{
@@ -75,13 +76,12 @@ async function save (location, latlngs) {
   }
   
   await Promise.all(latlngs.map(async (point, index) => {
-    await new Promise((resolve) => setTimeout(async () => {
-      const quad = quadkey.toQuaKey(point.lat, point.lng, zoom)
-      const response = await fetch(`https://t.ssl.ak.dynamic.tiles.virtualearth.net/comp/ch/${quad}?mkt=en&it=A&og=1955&n=z`)
-      await response.body.pipe(fs.createWriteStream(`${folder}/${index}.png`))
-      console.log(location.name, index, quad)
-      return resolve()
-    }, 200 * index))
+    await delay(200 * index)
+    const quad = quadkey.toQuaKey(point.lat, point.lng, zoom)
+    const response = await fetch(`https://t.ssl.ak.dynamic.tiles.virtualearth.net/comp/ch/${quad}?mkt=en&it=A&og=1955&n=z`)
+    if (!response.ok || !response.body) throw new Error(`Tile ${quad}: HTTP ${response.status}`)
+    await pipeline(response.body, fs.createWriteStream(`${folder}/${index}.png`))
+    console.log(location.name, index, quad)
   }))
 }
 
@@ -91,7 +91,10 @@ async function connect (location, width, height) {
   const images = divide(tiles.map((file) => `${folder}/${file}`), height)
 
   fs.writeFileSync(`${folder}/images.json`, JSON.stringify(images))
-  spawn('python3', [path.join(__dirname, 'connect.py'), location.name])
+  spawn('python3', [path.join(__dirname, 'connect.py'), location.name], {
+    cwd: __dirname,
+    stdio: 'inherit'
+  })
 }
 
 function init () {

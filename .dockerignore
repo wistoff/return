@@ -2,10 +2,12 @@
 !Dockerfile
 !package.json
 !package-lock.json
-!local.js
+!index.js
+!tracker-store.js
 !return/
 !return/**
 !opencall/
 !opencall/**
 **/.env*
 **/.git
+backups/
