@@ -15,8 +15,6 @@ async function getState () {
     throw new Error('Tracker data is unavailable.')
   }
   state = snapshot
-  // Hide the test tracker from the map.
-  delete state.devices['158656']
 }
 
 async function getDiscoveries () {

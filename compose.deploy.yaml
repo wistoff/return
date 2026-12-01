@@ -1,0 +1,29 @@
+name: return
+services:
+  web:
+    restart: unless-stopped
+    environment:
+      MONGODB_URI_FILE: /run/secrets/mongo_web_uri
+    secrets:
+      - mongo_web_uri
+
+  mongo:
+    restart: unless-stopped
+    command: ["mongod", "--bind_ip_all", "--auth"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: return_admin
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo_admin_password
+    secrets:
+      - mongo_admin_password
+      - mongo_web_password
+      - mongo_restore_config
+
+secrets:
+  mongo_web_uri:
+    file: ./deploy-secrets/web-uri
+  mongo_admin_password:
+    file: ./deploy-secrets/admin-password
+  mongo_web_password:
+    file: ./deploy-secrets/web-password
+  mongo_restore_config:
+    file: ./deploy-secrets/restore.yaml

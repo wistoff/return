@@ -1,6 +1,6 @@
 # Return
 
-Return displays the latest tracker routes stored in MongoDB.
+Return displays the latest tracker routes stored in MongoDB. The public API returns only the map's route fields, not internal trackers or snapshot history.
 
 ## Local development
 

@@ -1,6 +1,7 @@
 dump.json
 clusters.json
 /backups/
+/deploy-secrets/
 
 .DS_Store
 node_modules
