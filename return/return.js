@@ -9,14 +9,19 @@ const devicesDiv = document.querySelector('#devices')
 
 async function getState () {
   const response = await fetch('/api')
-  const json = await response.json()
-  state = json
-  // delete Test Tracker from UI
-  delete state['devices']['158656']
+  if (!response.ok) throw new Error('Tracker data is unavailable.')
+  const snapshot = await response.json()
+  if (!snapshot.devices || typeof snapshot.devices !== 'object' || Array.isArray(snapshot.devices)) {
+    throw new Error('Tracker data is unavailable.')
+  }
+  state = snapshot
+  // Hide the test tracker from the map.
+  delete state.devices['158656']
 }
 
 async function getDiscoveries () {
   const response = await fetch('./discoveries.json')
+  if (!response.ok) throw new Error('Discoveries are unavailable.')
   const json = await response.json()
   metadata = json
   return json
@@ -41,7 +46,9 @@ function toggleDevice (id) {
     activeDevices.add(id)
   }
 
-  document.querySelector(`#device-${id}`).classList.toggle('disabled')
+  const button = document.getElementById(`device-${id}`)
+  button.classList.toggle('disabled', !activeDevices.has(id))
+  button.setAttribute('aria-pressed', String(activeDevices.has(id)))
   placeMap(Array.from(activeDevices))
 }
 
@@ -62,11 +69,21 @@ function placeUi (ids) {
   ]
   colors = ids.reduce((o, key, index) => ({ ...o, [key]: c[index] }), {})
   activeDevices = new Set(ids)
-  devicesDiv.innerHTML = ''
+  devicesDiv.textContent = ids.length ? '' : 'No trackers to display.'
 
-  ids.forEach((id, index) => {
-    // devicesDiv.innerHTML += `<div onclick="toggleDevice('${id}')" id="device-${id}" class="tooltip" class="device"><div class="circle" style="background: ${colors[id]}"><span class="tooltiptext" data-placement="top" >drop-off: Berlin <br> 08.02.2022</span></div>${id}</div>`
-    devicesDiv.innerHTML += `<div onclick="toggleDevice('${id}')" id="device-${id}" class="device"><div class="circle" style="background: ${colors[id]}"></div>${id}</div>`
+  ids.forEach(id => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.id = `device-${id}`
+    button.className = 'device'
+    button.setAttribute('aria-pressed', 'true')
+    button.addEventListener('click', () => toggleDevice(id))
+
+    const circle = document.createElement('span')
+    circle.className = 'circle'
+    circle.style.backgroundColor = colors[id] || ''
+    button.append(circle, id)
+    devicesDiv.appendChild(button)
   })
 }
 
@@ -76,14 +93,8 @@ function placeDiscoveries () {
     const newDiv = document.createElement('div')
     newDiv.setAttribute('id', metadata.discoveries[index]['name'])
     const container = document.getElementById('discoveries-content')
-    newDiv.setAttribute(
-      'onclick',
-      'zoomTo( " ' +
-        metadata.discoveries[index]['lat'] +
-        ' " , "' +
-        metadata.discoveries[index]['lng'] +
-        '" )'
-    )
+    const { lat, lng } = metadata.discoveries[index]
+    newDiv.addEventListener('click', () => zoomTo(lat, lng))
     newDiv.setAttribute('style', 'cursor:pointer')
     container.appendChild(newDiv)
     createLocation(index)
@@ -174,19 +185,47 @@ function createLocation (index) {
   container.appendChild(newDescription)
 }
 
-function placeMap (ids, first) {
-  const map = document.querySelector('#map-full')
+function validCoordinates (point) {
+  return Number.isFinite(point?.lat) && Math.abs(point.lat) <= 90 &&
+    Number.isFinite(point.lng) && Math.abs(point.lng) <= 180
+}
 
-  if (map) {
-    map.parentNode.removeChild(map)
+function routePopup (point) {
+  const { lat, lng, speed, dateunix } = point
+  const popup = document.createElement('div')
+  const date = new Date(Number.isFinite(dateunix) ? dateunix * 1000 : NaN)
+  const timestamp = Number.isFinite(date.getTime()) ? date.toLocaleString('de-DE', {
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric'
+  }) : '—'
+  const link = document.createElement('a')
+  link.href = `https://maps.google.com/?q=${lat},${lng}`
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.textContent = 'maps.google.com'
+
+  for (const [label, value] of [
+    ['Lat', lat.toFixed(6)], ['Lng', lng.toFixed(6)], ['Speed', Number.isFinite(speed) ? speed : '—'],
+    ['Timestamp', timestamp], ['Maps', link]
+  ]) {
+    const row = document.createElement('p')
+    const detail = document.createElement('strong')
+    detail.append(value)
+    row.append(`${label}: `, detail)
+    popup.appendChild(row)
   }
+  return popup
+}
+
+function placeMap (ids) {
+  const discovery = metadata.discoveries[0]
+  const center = maps.full?.map.getCenter() || [discovery.lat, discovery.lng]
+  maps.full?.map.remove()
+  document.getElementById('map-full')?.remove()
 
   const div = document.createElement('div')
-  div.id = `map-full`
+  div.id = 'map-full'
   div.className = 'map map-full'
   document.querySelector('#map').appendChild(div)
-  
-  const center = first ? [metadata.discoveries[0].lat, metadata.discoveries[0].lng] : maps.full.map.getCenter()
 
   maps.full = {}
   maps.full.map = L.map(`map-full`).setView(center, 17)
@@ -195,76 +234,25 @@ function placeMap (ids, first) {
     attribution: ''
   }).addTo(maps.full.map)
 
-  const discoveries = Object.keys(metadata.discoveries)
-  discoveries.forEach(index => {
-    const latlngs = [
-      metadata.discoveries[index]['lat'],
-      metadata.discoveries[index]['lng']
-    ]
-
-    /* L.circle(latlngs, {
-      color: 'black',
-      fillColor: 'black',
-      fillOpacity: 0,
-      radius: 300
-    }).addTo(maps.full.map) */
-  })
-
   ids.forEach(id => {
-    const latlngs = state.devices[id].routes.map(point => [
-      point.lat,
-      point.lng
-    ])
-    maps.full.line = L.polyline(latlngs, {
+    const routes = state.devices[id]?.routes
+    if (!Array.isArray(routes)) return
+    const points = routes.filter(validCoordinates)
+    L.polyline(points.map(point => [point.lat, point.lng]), {
       color: colors[id],
       weight: 2,
       fill: false
     }).addTo(maps.full.map)
 
-    // state.devices[id].clusters.map((point, i) => {
-    //   console.log(point)
-    //   L.circle(point, {
-    //     color: colors[id],
-    //     fillColor: colors[id],
-    //     fillOpacity: 0,
-    //     weight: 2,
-    //     radius: 10000
-    //   }).addTo(maps.full.map)
-    // })
-
-    state.devices[id].routes.map((point, i) => {
+    points.forEach((point, i) => {
       L.circle([point.lat, point.lng], {
-        color: i === 0 ? colors[id] : colors[id],
-        fillColor: i === 0 ? colors[id] : colors[id],
+        color: colors[id],
+        fillColor: colors[id],
         fillOpacity: 1,
         radius: i === 0 ? 10 : 1
       })
         .addTo(maps.full.map)
-        .bindPopup(
-          `<p>Lat: <strong>${Number(point.lat).toFixed(
-            6
-          )}</strong></p><p>Lng: <strong>${Number(point.lng).toFixed(
-            6
-          )}</strong></p><p>Speed: <strong>${
-            point.speed
-          }</strong></p><p>Timestamp: <strong>${new Date(
-            point.dateunix * 1000
-          ).toLocaleDateString('de-DE', {
-            year: 'numeric',
-            month: 'numeric',
-            day: 'numeric',
-            hour: 'numeric',
-            minute: 'numeric'
-          })}</strong></p><p>Maps: <strong><a href="https://maps.google.com/?q=${
-            point.lat
-          },${point.lng}" target="_blank">maps.google.com</a></strong></p>`
-        )
-      /* .on('click', () => {
-          window.open(
-            `https://maps.google.com/?q=${point.lat},${point.lng}`,
-            '_blank'
-          )
-        }) */
+        .bindPopup(() => routePopup(point))
     })
   })
 
@@ -283,22 +271,25 @@ for (i = 0; i < coll.length; i++) {
       content.style.maxHeight = null
       content.style.margin = '0 0 0 0'
 
-      headline.innerHTML = '⇣' + headline.id
+      headline.textContent = '⇣' + headline.id
     } else {
       content.style.maxHeight = 'none'
       content.style.margin = '0.5em 0 0 0'
-      headline.innerHTML = '⇡' + headline.id
+      headline.textContent = '⇡' + headline.id
     }
   })
 }
 
 async function init () {
-  await getState()
   await getDiscoveries()
-  const ids = Object.keys(state.devices)
-  placeUi(ids)
-  placeMap(ids, 'first')
+  const hasTrackerData = await getState().then(() => true, () => false)
+  const ids = hasTrackerData ? Object.keys(state.devices) : []
+  if (hasTrackerData) placeUi(ids)
+  else devicesDiv.textContent = 'Tracker data is unavailable.'
+  placeMap(ids)
   placeDiscoveries()
 }
 
-init()
+init().catch(() => {
+  devicesDiv.textContent = 'Unable to load the map.'
+})

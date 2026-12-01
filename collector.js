@@ -102,7 +102,9 @@ const devices = [
 
 const bot = new Telegraf(process.env.BOT_TOKEN)
 
-bot.command('locations', async () => {
+bot.command('locations', async (ctx) => {
+  if (String(ctx.chat?.id) !== process.env.CHAT_ID) return
+
   for (const [devId, device] of Object.entries(state.devices)) {
     const position = device.routes?.[0]
     if (!position) continue
@@ -171,18 +173,21 @@ async function store () {
 
 async function getAllRoutes (id) {
   const currentTime = Math.floor(Date.now() / 1000)
-  console.log(id)
+  if (!process.env.PAJ_TOKEN) throw new Error('PAJ_TOKEN is required for live trackers')
   const response = await fetch(
-    `https://connect.paj-gps.de/api/v1/trackerdata/1011115941/date_range?dateStart=0000000000&dateEnd=${currentTime}`,
+    `https://connect.paj-gps.de/api/v1/trackerdata/${encodeURIComponent(id)}/date_range?dateStart=0000000000&dateEnd=${currentTime}`,
     {
       method: 'GET',
+      signal: AbortSignal.timeout(10000),
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${process.env.PAJ_TOKEN}`
       }
     }
   )
+  if (!response.ok) throw new Error(`Tracker ${id} returned HTTP ${response.status}`)
   const json = await response.json()
+  if (!Array.isArray(json.success)) throw new Error(`Tracker ${id} returned invalid routes`)
   return json.success
 }
 
@@ -191,10 +196,10 @@ async function fetchDevices (offline) {
     ...state.devices,
     ...(await devices.reduce(async (prevDevices, device) => {
       const devices = await prevDevices
-      // const id = device.url.match(/\d+/)[0]
-      const id = device.url.split('_')[1]
+      const id = device.url.match(/viewmode_(\d+)_/)?.[1]
+      if (!id) throw new Error('Invalid tracker URL')
 
-      if (device.hasOwnProperty('offline')) {
+      if (device.offline === true) {
         if (offline) {
           const findings = await trackers.latestForDevice(id)
           if (!findings) return devices

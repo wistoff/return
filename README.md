@@ -27,7 +27,7 @@ docker compose --env-file /dev/null exec -T mongo \
 
 ## Tracker collection
 
-Compose does not poll trackers or start Telegram. To run the collector explicitly, use `ENABLE_TRACKER_COLLECTION=1 npm run collect` with `MONGODB_URI`, `BOT_TOKEN`, and `CHAT_ID` set in the environment or in a private `.env` file.
+Compose does not poll trackers or start Telegram. To run the collector explicitly, use `ENABLE_TRACKER_COLLECTION=1 npm run collect` with `MONGODB_URI`, `BOT_TOKEN`, and `CHAT_ID` set in the environment or in a private `.env` file. Live trackers also require `PAJ_TOKEN`. The `/locations` command works only in the configured chat.
 
 ## Optional tile utility
 
